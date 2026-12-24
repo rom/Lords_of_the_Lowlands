@@ -1,9 +1,11 @@
 // In-game client: receives snapshots, interpolates, handles input and HUD.
-import { el, $, clamp, lerp, fmtTime, TEAM, TEAM_NAMES, iso } from './util.js';
+import { el, $, clamp, lerp, fmtTime, TEAM, RES_NAMES, iso } from './util.js';
 import { Renderer } from './render.js';
 import { iconCanvas, techIcon, cmdIcon, resIcon, statIcon, romanNum, RES_COLORS } from './sprites.js';
 import { sfx, playMusic, audioSettings, saveAudio } from './audio.js';
 import { manualBox } from './manual.js';
+import { t as tr, N_, liveText } from './i18n.js';
+import { say } from './messages.js';
 
 // kindIcon is techIcon plus icons for the map-specific technology kinds
 // (farming, fishing, navy, mining) that techIcon draws as a blank tile.
@@ -43,9 +45,10 @@ function kindIcon(kind, age, size = 44) {
 }
 
 // hkName renders a hotkey for display.
-function hkName(k) { return k === 'delete' ? 'Del' : k === 'escape' ? 'Esc' : k.toUpperCase(); }
+function hkName(k) { return k === 'delete' ? tr('Del') : k === 'escape' ? 'Esc' : k.toUpperCase(); }
 
-const RES_SHORT = ['Food', 'Wood', 'Stone', 'Gold', 'Energy'];
+const CLASSES = { worker: N_('Worker'), infantry: N_('Infantry'), ranged: N_('Ranged'), mounted: N_('Mounted'), siege: N_('Siege'), naval: N_('Naval'), fisher: N_('Fisher'), animal: N_('Animal') };
+const CHANNELS = { room: N_('All'), team: N_('Team'), global: N_('Global'), whisper: N_('Whisper') };
 // small resource icons for tooltips and the info panel (cached data URLs)
 const RES_URL = [];
 function resIconURL(i) {
@@ -78,49 +81,49 @@ const BUILD_KEYS = { e: 'house', g: 'granary', l: 'lumber_camp', n: 'mining_camp
 
 // Every shortcut, grouped for the help screen (? / F1).
 export const SHORTCUTS = [
-  ['General', [
-    ['? / F1', 'Show or hide this help'],
-    ['F10', 'Game menu'],
-    ['F2  or  Y', 'Your tech tree (click a technology to research it)'],
-    ['F4', 'User manual and FAQ'],
-    ['Esc', 'Cancel placement / back / close window / clear selection'],
-    ['Enter', 'Open chat (Tab switches All / Team / Global)'],
-    ['Ctrl+S', 'Quick save (registered players)'],
-    ['Shift+M', 'Mute / unmute sound'],
+  [N_('General'), [
+    ['? / F1', N_('Show or hide this help')],
+    ['F10', N_('Game menu')],
+    [N_('F2  or  Y'), N_('Your tech tree (click a technology to research it)')],
+    ['F4', N_('User manual and FAQ')],
+    ['Esc', N_('Cancel placement / back / close window / clear selection')],
+    ['Enter', N_('Open chat (Tab switches All / Team / Global)')],
+    ['Ctrl+S', N_('Quick save (registered players)')],
+    ['Shift+M', N_('Mute / unmute sound')],
   ]],
-  ['Camera', [
-    ['Arrow keys / screen edge', 'Scroll the map'],
-    ['Mouse wheel  or  + / −', 'Zoom in / out'],
-    ['0', 'Reset zoom'],
-    ['Space', 'Jump to the latest attack alert'],
-    ['Backspace', 'Centre on the selection'],
-    ['Minimap click / drag', 'Move the camera (right-click: move units)'],
+  [N_('Camera'), [
+    [N_('Arrow keys / screen edge'), N_('Scroll the map')],
+    [N_('Mouse wheel  or  + / −'), N_('Zoom in / out')],
+    ['0', N_('Reset zoom')],
+    [N_('Space'), N_('Jump to the latest attack alert')],
+    [N_('Backspace'), N_('Centre on the selection')],
+    [N_('Minimap click / drag'), N_('Move the camera (right-click: move units)')],
   ]],
-  ['Selection', [
-    ['Click / drag', 'Select (Shift adds or removes)'],
-    ['Double-click', 'Select all visible units of that type'],
-    ['H', 'Select & centre on the town centre (Shift+H cycles)'],
-    ['.', 'Next idle worker (Ctrl+. selects all idle workers)'],
-    [',', 'Next idle military unit (Ctrl+, selects all)'],
-    ['M', 'Select all military units'],
-    ['Ctrl+A', 'Select all your units'],
-    ['Ctrl+1…9', 'Store selection as group'],
-    ['Shift+1…9', 'Add selection to group'],
-    ['1…9', 'Recall group (twice: centre on it)'],
+  [N_('Selection'), [
+    [N_('Click / drag'), N_('Select (Shift adds or removes)')],
+    [N_('Double-click'), N_('Select all visible units of that type')],
+    ['H', N_('Select & centre on the town centre (Shift+H cycles)')],
+    ['.', N_('Next idle worker (Ctrl+. selects all idle workers)')],
+    [',', N_('Next idle military unit (Ctrl+, selects all)')],
+    ['M', N_('Select all military units')],
+    ['Ctrl+A', N_('Select all your units')],
+    ['Ctrl+1…9', N_('Store selection as group')],
+    ['Shift+1…9', N_('Add selection to group')],
+    ['1…9', N_('Recall group (twice: centre on it)')],
   ]],
-  ['Orders', [
-    ['Right-click', 'Move / gather / attack / build / repair; set rally point'],
-    ['A', 'Attack-move'],
-    ['S', 'Stop'],
-    ['Del', 'Delete selection (buildings ask first)'],
-    ['Q W E R T …', 'Command buttons in panel order (shown on each button)'],
-    ['Shift + train key', 'Train 5 at once'],
+  [N_('Orders'), [
+    [N_('Right-click'), N_('Move / gather / attack / build / repair; set rally point')],
+    ['A', N_('Attack-move')],
+    ['S', N_('Stop')],
+    ['Del', N_('Delete selection (buildings ask first)')],
+    ['Q W E R T …', N_('Command buttons in panel order (shown on each button)')],
+    [N_('Shift + train key'), N_('Train 5 at once')],
   ]],
-  ['Building (workers selected)', [
-    ['Q / W', 'Economy / military build page'],
-    ['Shift+E  G  L  N  F  D  C  P', 'House, granary, lumber camp, mining camp, farm, dock, town centre, generator'],
-    ['Shift+B  R  S  K  Y  T', 'Barracks, range, stable, workshop, academy, tower'],
-    ['Shift+click when placing', 'Place several'],
+  [N_('Building (workers selected)'), [
+    ['Q / W', N_('Economy / military build page')],
+    ['Shift+E  G  L  N  F  D  C  P', N_('House, granary, lumber camp, mining camp, farm, dock, town centre, generator')],
+    ['Shift+B  R  S  K  Y  T', N_('Barracks, range, stable, workshop, academy, tower')],
+    [N_('Shift+click when placing'), N_('Place several')],
   ]],
 ];
 
@@ -162,7 +165,7 @@ export class GameClient {
     if (this.spectator) { this.r.zoom = 0.85; this.nextPan = 0; }
     this.bind();
     playMusic(this.defs.ages[this.age].era);
-    this.toast(`${this.level.name} — ${objectiveText(this.level.objective, this.defs, this.map.maxAge)}`, 6000);
+    this.toast(`${say(this.level.name)} — ${objectiveText(this.level.objective, this.defs, this.map.maxAge)}`, 6000);
     this.raf = requestAnimationFrame((t) => this.frame(t));
   }
 
@@ -271,39 +274,59 @@ export class GameClient {
       case 'boom': sfx('boom', pan, vol * 0.8); break;
       case 'built': if (mine) { sfx('built', pan, 0.8); } break;
       case 'trained': if (mine) sfx('trained', pan, 0.5); break;
-      case 'tech': if (mine) { sfx('tech'); this.toast(`Researched ${this.defs.techs[ev.p]?.name || ev.p}`); } break;
-      case 'age': if (mine) { sfx('age'); this.toast(`You have advanced to the ${this.defs.ages[ev.d].name}!`, 5000); } else this.toast(`${this.pname(ev.o)} advanced to the ${this.defs.ages[ev.d].name}`); break;
+      case 'tech': if (mine) { sfx('tech'); this.toast(tr('Researched {tech}', { tech: tr(this.defs.techs[ev.p]?.name || ev.p) })); } break;
+      case 'age': if (mine) { sfx('age'); this.toast(tr('You have advanced to the {age}!', { age: tr(this.defs.ages[ev.d].name) }), 5000); } else this.toast(tr('{player} advanced to the {age}', { player: this.pname(ev.o), age: tr(this.defs.ages[ev.d].name) })); break;
       case 'alert': if (mine) {
         sfx(ev.d ? 'alertBuilding' : 'alert', 0, 1, era);
         const what = ev.p && ev.d ? (this.defs.buildingNames[ev.p]?.[era] || this.defs.buildings[ev.p]?.name) : null;
-        this.toast(what ? `Your ${what} is under attack!` : 'Your units are under attack!'); this.alertAt = { x: ev.x, y: ev.y }; this.alerts.push({ x: ev.x, y: ev.y, t: performance.now() / 1000 }); } break;
+        this.toast(what ? tr('Your {building} is under attack!', { building: tr(what) }) : tr('Your units are under attack!')); this.alertAt = { x: ev.x, y: ev.y }; this.alerts.push({ x: ev.x, y: ev.y, t: performance.now() / 1000 }); } break;
       case 'place': if (mine) sfx('place', pan, 0.6); break;
-      case 'defeated': this.toast(`${this.pname(ev.o)} has been defeated.`, 5000); break;
+      case 'defeated': this.toast(tr('{player} has been defeated.', { player: this.pname(ev.o) }), 5000); break;
     }
   }
 
   ageOf(o) { return o >= 0 && this.players[o] ? this.players[o].g : this.age; }
-  pname(o) { return this.players[o] ? this.players[o].n : 'Someone'; }
+  pname(o) { return this.players[o] ? this.players[o].n : tr('Someone'); }
 
   onEnd(m) {
     this.over = true;
+    this.result = m;
+    sfx(this.showEnd() ? 'victory' : 'defeat');
+  }
+
+  // showEnd shows the results and tells whether the player won.
+  showEnd() {
+    const m = this.result;
     const me = m.results.find(r => r.player === this.you);
     const won = me && me.won;
-    sfx(won ? 'victory' : 'defeat');
     const tbl = el('table', { class: 'results' },
-      el('tr', {}, ...['Player', 'Score', 'Age', 'Kills', 'Lost', 'Gathered', 'Techs', ''].map(h => el('th', { text: h }))),
+      el('tr', {}, ...[N_('Player'), N_('Score'), N_('Age'), N_('Kills'), N_('Lost'), N_('Gathered'), N_('Techs'), ''].map(h => el('th', { text: tr(h) }))),
       ...m.results.map(r => el('tr', { class: r.player === this.you ? 'me' : '' },
         el('td', {}, el('span', { class: 'swatch', style: `background:${TEAM[r.player]}` }), ' ' + r.name),
-        el('td', { text: r.score }), el('td', { text: this.defs.ages[r.age].name }), el('td', { text: r.kills }),
+        el('td', { text: r.score }), el('td', { text: tr(this.defs.ages[r.age].name) }), el('td', { text: r.kills }),
         el('td', { text: r.lost }), el('td', { text: r.gathered }), el('td', { text: r.techs }), el('td', { text: r.won ? '🏆' : '' }))));
     const box = el('div', { class: 'endbox panel' },
-      el('h1', { text: won ? 'Victory!' : 'Defeat' }),
-      el('p', { text: won ? 'Your people will remember this day.' : 'Your civilisation has fallen.' }),
+      el('h1', { text: won ? tr('Victory!') : tr('Defeat') }),
+      el('p', { text: won ? tr('Your people will remember this day.') : tr('Your civilisation has fallen.') }),
       tbl,
-      el('button', { class: 'btn', text: 'Return to Menu', onclick: () => this.app.leaveGame() }));
+      el('button', { class: 'btn', text: tr('Return to Menu'), onclick: () => this.app.leaveGame() }));
     this.hideTip(); this.modal = 'end';
     $('#overlay').replaceChildren(box);
     $('#overlay').classList.remove('hidden');
+    return won;
+  }
+
+  // relang redraws the HUD and the open window after a change of language.
+  relang() {
+    this.resTitles();
+    this.hudAge = -1; this.scoreKey = '';
+    this.menuDirty = this.hudDirty = true;
+    const kind = this.modal;
+    if (kind === 'end') this.showEnd();
+    else if (kind === 'tech') this.techTree(true);
+    else if (kind === 'dialog') this.ask(this.asked, $('#overlay input')?.value);
+    else if (kind === 'menu') this.gameMenu();
+    else if (kind === 'help') { this.modal = null; this.helpOverlay(); }
   }
 
   send(cmd) { if (!this.spectator) this.app.sendCmd(cmd); }
@@ -311,17 +334,19 @@ export class GameClient {
   // --------------------------------------------------------- HUD
   buildHUD() {
     const bar = $('#resbar');
+    this.chatCh = 'room';
     bar.replaceChildren();
     this.resEls = [];
     for (let i = 0; i < 6; i++) {
       const c = el('canvas', { width: 44, height: 44, class: 'ricon' });
       const ctx = c.getContext('2d'); ctx.scale(2, 2); resIcon(ctx, i, 11, 11, 20);
       const v = el('span', { class: 'rval', text: '0' });
-      const item = el('div', { class: 'res r' + i, title: i < 5 ? RES_SHORT[i] : 'Population (units / housing)' }, c, v);
+      const item = el('div', { class: 'res r' + i }, c, v);
       if (i === 4) item.classList.add('energy');
       this.resEls.push({ item, v });
       bar.append(item);
     }
+    this.resTitles();
     this.ageNum = el('span', { class: 'agenum' });
     this.ageTxt = el('span', { class: 'agetxt' });
     this.ageEl = el('div', { class: 'agename' }, this.ageNum, this.ageTxt);
@@ -335,10 +360,14 @@ export class GameClient {
     document.body.append(this.tip); // not inside #game, so it can show above windows
     this.chatLog = $('#gamechat');
     this.chatIn = $('#chatinput');
-    this.chatCh = 'room';
     $('#overlay').classList.add('hidden');
     this.root.classList.remove('hidden');
     this.r.resize();
+  }
+
+  resTitles() {
+    this.resEls.forEach((r, i) => { r.item.title = i < 5 ? tr(RES_NAMES[i]) : tr('Population (units / housing)'); });
+    liveText($('#chatch'), () => tr(CHANNELS[this.chatCh]));
   }
 
   updateHUD() {
@@ -354,8 +383,8 @@ export class GameClient {
       this.hudAge = this.age;
       const a = this.defs.ages[this.age];
       this.ageNum.textContent = romanNum(this.age + 1);
-      this.ageTxt.textContent = a.name;
-      this.ageEl.title = `${a.years} — ${a.desc}`;
+      this.ageTxt.textContent = tr(a.name);
+      this.ageEl.title = `${tr(a.years)} — ${tr(a.desc)}`;
       this.root.dataset.era = a.era;
       this.tip.dataset.era = a.era;
       this.r.hudEra = a.era;
@@ -365,7 +394,7 @@ export class GameClient {
       const key = this.players.map(p => `${p.n}|${p.s}|${p.g}|${p.d ? 1 : 0}|${p.c}`).join(';');
       if (key !== this.scoreKey) {
         this.scoreKey = key;
-        this.scoreEl.replaceChildren(...this.players.map((p, i) => el('div', { class: 'srow' + (p.d ? ' dead' : '') + (i === this.you ? ' me' : ''), title: `${p.n}: ${this.defs.ages[p.g] ? this.defs.ages[p.g].name : ''}` },
+        this.scoreEl.replaceChildren(...this.players.map((p, i) => el('div', { class: 'srow' + (p.d ? ' dead' : '') + (i === this.you ? ' me' : ''), title: `${p.n}: ${this.defs.ages[p.g] ? tr(this.defs.ages[p.g].name) : ''}` },
           el('span', { class: 'swatch', style: `background:${TEAM[p.c]}` }), el('span', { class: 'sname', text: p.n }), el('b', { class: 'sscore', text: p.s }), el('span', { class: 'sage', text: romanNum(p.g + 1) }))));
       }
     }
@@ -378,17 +407,17 @@ export class GameClient {
     const s = this.selected();
     const key = s.map(e => e.i + ':' + (e.q ? e.q.length : 0) + ':' + (e.p > 0 ? 1 : 0)).join(',') + '|' + this.menuPage + '|' + this.age + '|' + (this.techs ? this.techs.size : 0);
     // info panel (cheap) every update
-    if (s.length === 0) { this.selEl.replaceChildren(el('div', { class: 'hint', text: 'Select units with left click or drag. Right-click to command.' })); }
+    if (s.length === 0) { this.selEl.replaceChildren(el('div', { class: 'hint', text: tr('Select units with left click or drag. Right-click to command.') })); }
     else if (s.length === 1) this.selEl.replaceChildren(this.infoOne(s[0]));
     else {
       const wrap = el('div', { class: 'multi' });
       for (const e of s.slice(0, 40)) {
         const ic = e.k === 0 ? hudIcon('unit', e.t, e.def, e.def.era, e.o, this.map.theme, 30) : hudIcon(e.k === 1 ? 'building' : 'resource', e.t, e.def, e.k === 1 ? this.defs.ages[e.g || 0].era : '', e.o, this.map.theme, 30);
-        ic.className = 'mini-ic'; ic.title = e.def.name;
+        ic.className = 'mini-ic'; ic.title = tr(e.def.name);
         const hb = el('div', { class: 'hpbar' + hpClass(e.hp) }, el('div', { style: `width:${Math.round(e.hp * 100)}%` }));
         wrap.append(el('div', { class: 'mcell', onclick: () => { this.sel = new Set([e.i]); this.hudDirty = true; } }, ic, hb));
       }
-      const head = el('div', { class: 'mhead', text: `${s.length} selected` + (s.length > 40 ? ' (showing 40)' : '') });
+      const head = el('div', { class: 'mhead', text: s.length > 40 ? tr('{n} selected (showing 40)', { n: s.length }) : tr('{n} selected', { n: s.length }) });
       this.selEl.replaceChildren(head, wrap);
     }
     if (key !== this.cmdKey || this.menuDirty) {
@@ -425,38 +454,38 @@ export class GameClient {
     const ic = hudIcon(kind, e.t, d, era, e.o, this.map.theme, 64);
     ic.className = 'portrait';
     const frame = el('div', { class: 'pframe', style: `--tc:${e.o >= 0 ? TEAM[e.o] : '#b8a878'}` }, ic);
-    const name = e.k === 1 ? (this.defs.buildingNames[e.t][era] || d.name) : d.name;
-    const owner = e.o >= 0 ? this.pname(e.o) : e.k === 2 ? 'Resource' : 'Wild animal';
+    const name = tr(e.k === 1 ? (this.defs.buildingNames[e.t][era] || d.name) : d.name);
+    const owner = e.o >= 0 ? this.pname(e.o) : e.k === 2 ? tr('Resource') : tr('Wild animal');
     const lines = [];
     if (e.k !== 2) {
       const max = e.m || Math.round((d.hp || 1));
       lines.push(el('div', { class: 'hpbar big' + hpClass(e.hp) }, el('div', { style: `width:${Math.round(e.hp * 100)}%` }), el('span', { text: `${Math.round(e.hp * max)} / ${max}` })));
     }
     const chips = [];
-    if (e.k === 0 && d.attack) chips.push(chip('attack', String(d.attack), 'Attack'), chip('armor', `${Math.round((d.armor || 0) * 100)}%`, 'Armour'), chip('range', String(d.range), 'Range'));
-    if (e.k === 0 && d.speed) chips.push(chip('speed', String(Math.round(d.speed * 10) / 10), 'Speed'));
-    if (e.k === 0 && e.c > 0) chips.push(chip('res' + (e.r || 0), `${e.c} ${RES_SHORT[e.r || 0]}`, 'Carrying'));
-    if (e.k === 2 && d.res != null) chips.push(chip('res' + d.res, `${e.a} left`, RES_SHORT[d.res]));
-    if (e.k === 1 && e.t === 'farm' && e.a) chips.push(chip('res0', `${e.a} left`, 'Food left'));
-    if (e.k === 1 && e.p > 0) chips.push(chip('build', `${Math.round(e.p * 100)}%`, 'Under construction'));
+    if (e.k === 0 && d.attack) chips.push(chip('attack', String(d.attack), tr('Attack')), chip('armor', `${Math.round((d.armor || 0) * 100)}%`, tr('Armour')), chip('range', String(d.range), tr('Range')));
+    if (e.k === 0 && d.speed) chips.push(chip('speed', String(Math.round(d.speed * 10) / 10), tr('Speed')));
+    if (e.k === 0 && e.c > 0) chips.push(chip('res' + (e.r || 0), `${e.c} ${tr(RES_NAMES[e.r || 0])}`, tr('Carrying')));
+    if (e.k === 2 && d.res != null) chips.push(chip('res' + d.res, tr('{n} left', { n: e.a }), tr(RES_NAMES[d.res])));
+    if (e.k === 1 && e.t === 'farm' && e.a) chips.push(chip('res0', tr('{n} left', { n: e.a }), tr('Food left')));
+    if (e.k === 1 && e.p > 0) chips.push(chip('build', `${Math.round(e.p * 100)}%`, tr('Under construction')));
     if (chips.length) lines.push(el('div', { class: 'stats' }, ...chips));
     if (e.k === 1 && e.q && e.q.length) {
       const qd = el('div', { class: 'queue' });
       e.q.forEach((q, i) => {
         const c = q.u ? hudIcon('unit', q.u, this.defs.units[q.u], this.defs.units[q.u].era, e.o, this.map.theme, 30) : kindIcon(q.a ? 'age' : this.defs.techs[q.t]?.kind, q.a ? this.age + 2 : 0, 30);
-        c.className = 'qitem'; c.title = 'Click to cancel';
+        c.className = 'qitem'; c.title = tr('Click to cancel');
         const cell = el('div', { class: 'qcell', onclick: () => { this.send({ c: 'cancel', t: e.i, i }); sfx('click'); } }, c);
         if (i === 0) cell.append(el('div', { class: 'qprog' }, el('div', { style: `width:${Math.round(q.p * 100)}%` })));
         qd.append(cell);
       });
       lines.push(qd);
     }
-    const cls = e.k === 0 ? (d.class ? d.class[0].toUpperCase() + d.class.slice(1) : '') : e.k === 1 ? 'Building' : '';
+    const cls = e.k === 0 ? tr(CLASSES[d.class] || '') : e.k === 1 ? tr('Building') : '';
     return el('div', { class: 'one' }, frame, el('div', { class: 'meta' }, el('div', { class: 'name', text: name }), el('div', { class: 'owner' }, el('span', { class: 'odot', style: `background:${e.o >= 0 ? TEAM[e.o] : '#b8a878'}` }), el('span', { text: owner + (cls ? ' · ' + cls : '') })), ...lines));
   }
 
   costText(c) {
-    return c.map((v, i) => v > 0 ? `${v} ${RES_SHORT[i]}` : null).filter(Boolean).join(', ') || 'Free';
+    return c.map((v, i) => v > 0 ? `${v} ${tr(RES_NAMES[i])}` : null).filter(Boolean).join(', ') || tr('Free');
   }
 
   canAfford(c) { return c.every((v, i) => this.res[i] >= v); }
@@ -466,7 +495,7 @@ export class GameClient {
     if (opts.key) b.append(el('span', { class: 'hk', text: hkName(opts.key) }));
     if (opts.q) { b.dataset.q = opts.q; b.append(el('span', { class: 'qn' }), el('span', { class: 'qbar' }, el('i'))); }
     b.addEventListener('click', (ev) => { ev.stopPropagation(); this.hideTip(); if (opts.disabled) { sfx('error'); return; } sfx('click'); onclick(ev); });
-    b.addEventListener('mouseenter', () => this.showTip(title, opts.key ? [...tipLines, `Hotkey: ${hkName(opts.key)}`] : tipLines, b, opts.cost));
+    b.addEventListener('mouseenter', () => this.showTip(title, tipLines, b, opts.cost, opts.key));
     b.addEventListener('mouseleave', () => this.hideTip());
     b.dataset.key = opts.key || '';
     return b;
@@ -482,17 +511,15 @@ export class GameClient {
     if (!this.tipAnchor.isConnected || !this.tipAnchor.matches(':hover') || (!inOverlay && !$('#overlay').classList.contains('hidden'))) this.hideTip();
   }
 
-  showTip(title, lines, anchor, cost) {
+  showTip(title, lines, anchor, cost, key) {
     this.tipAnchor = anchor;
     const kids = [el('b', { text: title })];
     if (cost) { // cost row with resource icons; what you cannot afford is tinted red
-      const parts = cost.map((v, i) => v > 0 ? el('span', { class: 'tcost' + (this.res[i] < v ? ' short' : '') }, el('img', { src: resIconURL(i), alt: RES_SHORT[i] }), el('span', { text: String(v) })) : null).filter(Boolean);
-      kids.push(el('div', { class: 'tcosts' }, ...(parts.length ? parts : [el('span', { class: 'tcost', text: 'Free' })])));
+      const parts = cost.map((v, i) => v > 0 ? el('span', { class: 'tcost' + (this.res[i] < v ? ' short' : '') }, el('img', { src: resIconURL(i), alt: tr(RES_NAMES[i]) }), el('span', { text: String(v) })) : null).filter(Boolean);
+      kids.push(el('div', { class: 'tcosts' }, ...(parts.length ? parts : [el('span', { class: 'tcost', text: tr('Free') })])));
     }
-    const rest = lines.filter(l => l && !(cost && l.startsWith('Cost:')));
-    const hot = rest.length && rest[rest.length - 1].startsWith('Hotkey: ') ? rest.pop() : null;
-    kids.push(...rest.map(l => el('div', { text: l })));
-    if (hot) kids.push(el('div', { class: 'thk' }, el('span', { text: 'Hotkey ' }), el('kbd', { text: hot.slice(8) })));
+    kids.push(...lines.filter(Boolean).map(l => el('div', { text: l })));
+    if (key) kids.push(el('div', { class: 'thk' }, el('span', { text: tr('Hotkey') + ' ' }), el('kbd', { text: hkName(key) })));
     this.tip.replaceChildren(...kids);
     this.tip.classList.remove('hidden');
     const r = anchor.getBoundingClientRect();
@@ -519,8 +546,8 @@ export class GameClient {
     const units = own.filter(e => e.k === 0);
     if (workers.length && workers.length === units.length) {
       if (this.menuPage === 'main') {
-        out.push(this.button(cmdIcon('build'), 'Build Economy', ['Houses, drop-off camps, farms, town centres'], () => { this.menuPage = 'eco'; this.menuDirty = true; }, { key: key() }));
-        out.push(this.button(cmdIcon('military'), 'Build Military', ['Barracks, ranges, stables, workshops, academies, towers'], () => { this.menuPage = 'mil'; this.menuDirty = true; }, { key: key() }));
+        out.push(this.button(cmdIcon('build'), tr('Build Economy'), [tr('Houses, drop-off camps, farms, town centres')], () => { this.menuPage = 'eco'; this.menuDirty = true; }, { key: key() }));
+        out.push(this.button(cmdIcon('military'), tr('Build Military'), [tr('Barracks, ranges, stables, workshops, academies, towers')], () => { this.menuPage = 'mil'; this.menuDirty = true; }, { key: key() }));
       } else {
         const list = this.menuPage === 'eco' ? ECO : MIL;
         for (const id of list) {
@@ -528,27 +555,27 @@ export class GameClient {
           if (d.age > this.map.maxAge) continue;
           if (id === 'dock' && !this.map.naval) continue;
           const era = this.defs.ages[this.age].era;
-          const name = this.defs.buildingNames[id][era] || d.name;
+          const name = tr(this.defs.buildingNames[id][era] || d.name);
           const locked = d.age > this.age;
           const cost = this.buildCost(id);
           const ic = iconCanvas('building', id, d, era, this.you, this.map.theme, 44);
-          out.push(this.button(ic, name, [locked ? `Requires ${this.defs.ages[d.age].name}` : `Cost: ${this.costText(cost)}`, d.desc], () => this.startPlacing(id), { key: key(), disabled: locked, poor: !this.canAfford(cost), cost: locked ? null : cost }));
+          out.push(this.button(ic, name, [locked ? tr('Requires {age}', { age: tr(this.defs.ages[d.age].name) }) : '', tr(d.desc)], () => this.startPlacing(id), { key: key(), disabled: locked, poor: !this.canAfford(cost), cost: locked ? null : cost }));
         }
-        out.push(this.button(cmdIcon('back'), 'Back', [''], () => { this.menuPage = 'main'; this.menuDirty = true; }, { key: 'escape' }));
+        out.push(this.button(cmdIcon('back'), tr('Back'), [], () => { this.menuPage = 'main'; this.menuDirty = true; }, { key: 'escape' }));
         return out;
       }
     }
     if (units.length) {
-      out.push(this.button(cmdIcon('amove'), 'Attack Move', ['Move and engage enemies on the way (A + click)'], () => { this.amoveMode = true; this.toast('Click a destination to attack-move'); }, { key: 'a' }));
-      out.push(this.button(cmdIcon('stop'), 'Stop', ['Halt current orders (S)'], () => this.send({ c: 'stop', ids: units.map(u => u.i) }), { key: 's' }));
-      if (workers.length) out.push(this.button(cmdIcon('repair'), 'Repair', ['Right-click a damaged building with workers selected'], () => {}, {}));
-      out.push(this.button(cmdIcon('delete'), 'Delete', ['Remove the selected units (Del)'], () => this.send({ c: 'delete', ids: units.map(u => u.i) }), { key: 'delete' }));
+      out.push(this.button(cmdIcon('amove'), tr('Attack Move'), [tr('Move and engage enemies on the way (A + click)')], () => { this.amoveMode = true; this.toast(tr('Click a destination to attack-move')); }, { key: 'a' }));
+      out.push(this.button(cmdIcon('stop'), tr('Stop'), [tr('Halt current orders (S)')], () => this.send({ c: 'stop', ids: units.map(u => u.i) }), { key: 's' }));
+      if (workers.length) out.push(this.button(cmdIcon('repair'), tr('Repair'), [tr('Right-click a damaged building with workers selected')], () => {}, {}));
+      out.push(this.button(cmdIcon('delete'), tr('Delete'), [tr('Remove the selected units (Del)')], () => this.send({ c: 'delete', ids: units.map(u => u.i) }), { key: 'delete' }));
       return out;
     }
     const b = own.find(e => e.k === 1);
     if (!b) return out;
     if (b.p > 0) {
-      out.push(this.button(cmdIcon('delete'), 'Cancel Construction', ['Refunds 75% of the cost'], () => this.send({ c: 'cancel', t: b.i, i: 0 }), { key: 'escape' }));
+      out.push(this.button(cmdIcon('delete'), tr('Cancel Construction'), [tr('Refunds 75% of the cost')], () => this.send({ c: 'cancel', t: b.i, i: 0 }), { key: 'escape' }));
       return out;
     }
     for (const cls of b.def.trains || []) {
@@ -556,13 +583,13 @@ export class GameClient {
       if (!uid) continue;
       const u = this.defs.units[uid];
       const ic = iconCanvas('unit', uid, u, u.era, this.you, this.map.theme, 44);
-      out.push(this.button(ic, `Train ${u.name}`, [`Cost: ${this.costText(u.cost)}`, `HP ${u.hp} · Attack ${u.attack} · Range ${u.range} · Pop ${u.pop}`, u.desc, 'Shift-click: train 5'],
+      out.push(this.button(ic, tr('Train {unit}', { unit: tr(u.name) }), [tr('HP {hp} · Attack {attack} · Range {range} · Pop {pop}', u), tr(u.desc), tr('Shift-click: train 5')],
         (ev) => this.send({ c: 'train', t: b.i, w: cls, i: ev.shiftKey ? 5 : 1 }), { key: key(), poor: !this.canAfford(u.cost), cost: u.cost, q: 'u:' + uid }));
     }
     if (b.t === 'town_center' && this.age < this.map.maxAge) {
       const next = this.defs.ages[this.age + 1];
       const queued = b.q && b.q.some(q => q.a);
-      out.push(this.button(techIcon('age', this.age + 2), `Advance to ${next.name}`, [`Cost: ${this.costText(next.advanceCost)}`, `${next.years} — ${next.desc}`], () => this.send({ c: 'research', t: b.i, w: 'age' }), { key: key(), disabled: queued, poor: !this.canAfford(next.advanceCost), cost: next.advanceCost, q: 'a' }));
+      out.push(this.button(techIcon('age', this.age + 2), tr('Advance to {age}', { age: tr(next.name) }), [`${tr(next.years)} — ${tr(next.desc)}`], () => this.send({ c: 'research', t: b.i, w: 'age' }), { key: key(), disabled: queued, poor: !this.canAfford(next.advanceCost), cost: next.advanceCost, q: 'a' }));
     }
     if (b.def.research) {
       const ids = Object.values(this.defs.techs).filter(t => t.age <= this.age && !this.techs.has(t.id) && !(b.q || []).some(q => q.t === t.id)
@@ -572,16 +599,16 @@ export class GameClient {
       for (const t of ids) {
         if (seenKind.has(t.kind)) continue; // show next tech of each kind
         seenKind.add(t.kind);
-        out.push(this.button(kindIcon(t.kind, t.age), t.name, [`Cost: ${this.costText(t.cost)}`, t.desc, `Requires ${this.defs.ages[t.age].name}`], () => this.send({ c: 'research', t: b.i, w: t.id }), { key: key(), poor: !this.canAfford(t.cost), cost: t.cost, q: 't:' + t.id }));
+        out.push(this.button(kindIcon(t.kind, t.age), tr(t.name), [tr(t.desc), tr('Requires {age}', { age: tr(this.defs.ages[t.age].name) })], () => this.send({ c: 'research', t: b.i, w: t.id }), { key: key(), poor: !this.canAfford(t.cost), cost: t.cost, q: 't:' + t.id }));
       }
     }
-    out.push(this.button(cmdIcon('delete'), 'Delete Building', ['Destroys this building'], () => this.ask('Delete building?', `${b.def.name} will be destroyed. This cannot be undone.`, 'Delete', () => this.send({ c: 'delete', ids: [b.i] }), { danger: true }), { key: 'delete' }));
+    out.push(this.button(cmdIcon('delete'), tr('Delete Building'), [tr('Destroys this building')], () => this.ask(() => [tr('Delete building?'), tr('{building} will be destroyed. This cannot be undone.', { building: tr(b.def.name) }), tr('Delete'), () => this.send({ c: 'delete', ids: [b.i] }), { danger: true }]), { key: 'delete' }));
     return out;
   }
 
   startPlacing(id) {
     const d = this.defs.buildings[id];
-    if (!this.canAfford(this.buildCost(id))) { sfx('error'); this.toast('Not enough resources'); }
+    if (!this.canAfford(this.buildCost(id))) { sfx('error'); this.toast(tr('Not enough resources')); }
     this.placing = { type: id, size: d.size };
   }
 
@@ -623,7 +650,7 @@ export class GameClient {
 
   chat(m) {
     const line = el('div', { class: 'cline ' + m.ch },
-      el('span', { class: 'cfrom', text: (m.ch === 'team' ? '[Team] ' : m.ch === 'whisper' ? '[Whisper] ' : m.ch === 'global' ? '[Global] ' : '') + m.from + ': ' }),
+      el('span', { class: 'cfrom', text: (m.ch !== 'room' && CHANNELS[m.ch] ? `[${tr(CHANNELS[m.ch])}] ` : '') + m.from + ': ' }),
       el('span', { text: m.text }));
     this.chatLog.append(line);
     while (this.chatLog.children.length > 8) this.chatLog.firstChild.remove();
@@ -656,7 +683,7 @@ export class GameClient {
         if (text) this.net.send({ t: 'chat', ch: this.chatCh, text });
         this.chatIn.value = ''; this.chatIn.blur(); $('#chatbox').classList.remove('open');
       } else if (e.key === 'Escape') { this.chatIn.blur(); $('#chatbox').classList.remove('open'); }
-      else if (e.key === 'Tab') { e.preventDefault(); this.chatCh = this.chatCh === 'room' ? 'team' : this.chatCh === 'team' ? 'global' : 'room'; $('#chatch').textContent = { room: 'All', team: 'Team', global: 'Global' }[this.chatCh]; }
+      else if (e.key === 'Tab') { e.preventDefault(); this.chatCh = this.chatCh === 'room' ? 'team' : this.chatCh === 'team' ? 'global' : 'room'; $('#chatch').textContent = tr(CHANNELS[this.chatCh]); }
     });
     on($('#menubtn'), 'click', () => this.gameMenu());
     on($('#helpbtn'), 'click', () => this.helpOverlay());
@@ -665,15 +692,15 @@ export class GameClient {
 
   gameMenu() {
     const box = el('div', { class: 'panel menu-box' },
-      el('h2', { text: 'Game Menu' }),
-      el('button', { class: 'btn', text: 'Resume', onclick: () => this.closeOverlay() }),
-      this.canSave() ? el('button', { class: 'btn', text: 'Save Game', onclick: () => this.saveDialog() }) : null,
-      this.spectator ? null : el('button', { class: 'btn', text: 'Tech Tree (F2)', onclick: () => this.techTree() }),
-      el('button', { class: 'btn', text: 'Keyboard Shortcuts (?)', onclick: () => this.helpOverlay() }),
-      el('button', { class: 'btn', text: 'Manual & FAQ (F4)', onclick: () => this.manual() }),
-      el('button', { class: 'btn', text: 'Settings', onclick: () => this.app.showSettings() }),
-      this.spectator ? null : el('button', { class: 'btn danger', text: 'Resign', onclick: () => this.ask('Resign?', 'You will lose this game.', 'Resign', () => this.send({ c: 'resign' }), { danger: true }) }),
-      el('button', { class: 'btn', text: 'Leave to Menu', onclick: () => this.app.leaveGame() }));
+      el('h2', { text: tr('Game Menu') }),
+      el('button', { class: 'btn', text: tr('Resume'), onclick: () => this.closeOverlay() }),
+      this.canSave() ? el('button', { class: 'btn', text: tr('Save Game'), onclick: () => this.saveDialog() }) : null,
+      this.spectator ? null : el('button', { class: 'btn', text: tr('Tech Tree (F2)'), onclick: () => this.techTree() }),
+      el('button', { class: 'btn', text: tr('Keyboard Shortcuts (?)'), onclick: () => this.helpOverlay() }),
+      el('button', { class: 'btn', text: tr('Manual & FAQ (F4)'), onclick: () => this.manual() }),
+      el('button', { class: 'btn', text: tr('Settings'), onclick: () => this.app.showSettings() }),
+      this.spectator ? null : el('button', { class: 'btn danger', text: tr('Resign'), onclick: () => this.ask(() => [tr('Resign?'), tr('You will lose this game.'), tr('Resign'), () => this.send({ c: 'resign' }), { danger: true }]) }),
+      el('button', { class: 'btn', text: tr('Leave to Menu'), onclick: () => this.app.leaveGame() }));
     this.openOverlay(box, 'menu');
   }
 
@@ -696,29 +723,33 @@ export class GameClient {
 
   overlayOpen() { return !$('#overlay').classList.contains('hidden'); }
 
-  // ask shows a small in-game confirmation (Enter = OK, Esc = cancel).
-  ask(title, text, okLabel, onOk, opts = {}) {
+  // ask shows a small in-game confirmation (Enter = OK, Esc = cancel). make
+  // returns its texts, so that it can be shown again in another language.
+  ask(make, typed) {
+    this.asked = make;
+    const [title, text, okLabel, onOk, opts] = make();
     let input = null;
     const ok = () => { const v = input ? input.value.trim() : null; this.closeOverlay(); onOk(v); };
     if (opts.input !== undefined) {
-      input = el('input', { type: 'text', maxlength: '64', value: opts.input });
+      input = el('input', { type: 'text', maxlength: '64', value: typed ?? opts.input });
       input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') ok(); else if (e.key === 'Escape') this.closeOverlay(); });
     }
     const box = el('div', { class: 'panel menu-box dialog' },
       el('h2', { text: title }), text ? el('p', { text }) : null, input,
       el('div', { class: 'row' },
         el('button', { class: 'btn' + (opts.danger ? ' danger' : ' primary'), text: okLabel, onclick: ok }),
-        el('button', { class: 'btn', text: 'Cancel', onclick: () => this.closeOverlay() })));
+        el('button', { class: 'btn', text: tr('Cancel'), onclick: () => this.closeOverlay() })));
     this.openOverlay(box, 'dialog');
     this.modalOk = ok;
     if (input) { input.focus(); input.select(); }
   }
 
   saveDialog(quick) {
-    if (!this.canSave()) { this.toast('Log in with an account to save games'); return; }
-    const name = `${this.level.name} — ${fmtTime(this.snap ? this.snap.time : 0)}`;
-    if (quick) { this.net.send({ t: 'save', name: 'Quick save: ' + name }); this.toast('Quick save…'); return; }
-    this.ask('Save game', 'Name this saved game:', 'Save', (v) => { if (v) this.net.send({ t: 'save', name: v }); }, { input: name });
+    if (!this.canSave()) { this.toast(tr('Log in with an account to save games')); return; }
+    const time = fmtTime(this.snap ? this.snap.time : 0);
+    // the quick save's own name is kept in English and translated when shown
+    if (quick) { this.net.send({ t: 'save', name: `Quick save: ${this.level.name} — ${time}` }); this.toast(tr('Quick save…')); return; }
+    this.ask(() => [tr('Save game'), tr('Name this saved game:'), tr('Save'), (v) => { if (v) this.net.send({ t: 'save', name: v }); }, { input: `${say(this.level.name)} — ${time}` }]);
   }
 
   // ------------------------------------------------------------ tech tree
@@ -754,48 +785,48 @@ export class GameClient {
     const row = (label, cells, sub) => rows.push(el('div', { class: 'tt-row' + (sub ? ' sub' : '') }, el('div', { class: 'tt-label', text: label }), ...cells.map(c => el('div', { class: 'tt-col' }, c))));
 
     // age advance
-    row('Age', ages.map((a, i) => {
+    row(tr('Age'), ages.map((a, i) => {
       const st = i <= age ? 'done' : queued.has('age') && i === age + 1 ? 'busy' : i === age + 1 ? 'now' : 'later';
-      const lines = [a.years, a.desc, i > 0 ? `Advance: ${this.costText(a.advanceCost)}` : 'Starting age',
-        st === 'now' ? 'Advance at your town centre' : st === 'busy' ? 'Advancing…' : ''];
-      return cell(st, techIcon('age', i + 1, 40), `${romanNum(i + 1)}. ${a.name}`, lines, null, queued.get('age'));
+      const lines = [tr(a.years), tr(a.desc), i > 0 ? tr('Advance: {cost}', { cost: this.costText(a.advanceCost) }) : tr('Starting age'),
+        st === 'now' ? tr('Advance at your town centre') : st === 'busy' ? tr('Advancing…') : ''];
+      return cell(st, techIcon('age', i + 1, 40), `${romanNum(i + 1)}. ${tr(a.name)}`, lines, null, queued.get('age'));
     }));
     // buildings unlocked per age
-    row('Buildings', ages.map((a, i) => {
+    row(tr('Buildings'), ages.map((a, i) => {
       const ids = Object.keys(D.buildings).filter(id => D.buildings[id].age === i && !(id === 'dock' && !this.map.naval));
       const box = el('div', { class: 'tt-stack' });
       for (const id of ids) {
         const d = D.buildings[id], era = eraOf(Math.max(i, Math.min(age, maxAge)));
-        const name = D.buildingNames[id]?.[era] || d.name;
+        const name = tr(D.buildingNames[id]?.[era] || d.name);
         box.append(cell(i <= age ? 'done' : 'later', iconCanvas('building', id, d, era, me, theme, 32), name,
-          [d.desc, `Cost: ${this.costText(this.buildCost(id))}`, i <= age ? 'Available' : `Requires ${D.ages[i].name}`]));
+          [tr(d.desc), tr('Cost: {cost}', { cost: this.costText(this.buildCost(id)) }), i <= age ? tr('Available') : tr('Requires {age}', { age: tr(D.ages[i].name) })]));
       }
       return box;
     }), true);
     // unit lines
-    const LINES = [['worker', 'Workers'], ['infantry', 'Infantry'], ['ranged', 'Ranged'], ['mounted', 'Mounted'], ['siege', 'Siege'], ['naval', 'Warships'], ['fisher', 'Fishing boats']];
+    const LINES = [['worker', N_('Workers')], ['infantry', N_('Infantry')], ['ranged', N_('Ranged')], ['mounted', N_('Mounted')], ['siege', N_('Siege')], ['naval', N_('Warships')], ['fisher', N_('Fishing boats')]];
     for (const [cls, label] of LINES) {
       const line = D.unitLine[cls];
       if (!line || ((cls === 'naval' || cls === 'fisher') && !this.map.naval)) continue;
       const current = bestUnit(D, cls, age);
-      row(label, ages.map((a, i) => {
+      row(tr(label), ages.map((a, i) => {
         const id = line[i];
         if (!id) return el('div', { class: 'tt-cell empty' });
         const u = D.units[id];
         const st = id === current ? 'now' : i <= age ? 'done old' : 'later';
-        return cell(st, iconCanvas('unit', id, u, u.era, me, theme, 40), u.name,
-          [u.desc, `Cost: ${this.costText(u.cost)}`, `HP ${u.hp} · Attack ${u.attack} · Range ${u.range}`,
-            st === 'now' ? 'Your current unit — train it now' : i <= age ? 'Upgraded to a newer unit' : `Requires ${D.ages[i].name}`]);
+        return cell(st, iconCanvas('unit', id, u, u.era, me, theme, 40), tr(u.name),
+          [tr(u.desc), tr('Cost: {cost}', { cost: this.costText(u.cost) }), tr('HP {hp} · Attack {attack} · Range {range}', u),
+            st === 'now' ? tr('Your current unit — train it now') : i <= age ? tr('Upgraded to a newer unit') : tr('Requires {age}', { age: tr(D.ages[i].name) })]);
       }));
     }
     // technology lines (one row per kind)
-    const KINDS = [['attack', 'Attack'], ['armor', 'Armour'], ['hp', 'Hit points'], ['gather', 'Gathering'], ['mining', 'Mining'], ['farm', 'Farming'], ['fish', 'Fishing tech'], ['naval', 'Naval tech']];
+    const KINDS = [['attack', N_('Attack')], ['armor', N_('Armour')], ['hp', N_('Hit points')], ['gather', N_('Gathering')], ['mining', N_('Mining')], ['farm', N_('Farming')], ['fish', N_('Fishing tech')], ['naval', N_('Naval tech')]];
     const techs = Object.values(D.techs);
     for (const [kind, label] of KINDS) {
       const list = techs.filter(t => t.kind === kind);
       if (!list.length) continue;
       if (list.every(t => t.mapTypes && !t.mapTypes.includes(mt))) continue;
-      row(label, ages.map((a, i) => {
+      row(tr(label), ages.map((a, i) => {
         const here = list.filter(t => t.age === i).sort((x, y) => x.id.localeCompare(y.id));
         if (!here.length) return el('div', { class: 'tt-cell empty' });
         const box = el('div', { class: here.length > 1 ? 'tt-stack' : 'tt-one' });
@@ -803,13 +834,13 @@ export class GameClient {
           const offMap = t.mapTypes && !t.mapTypes.includes(mt);
           const st = this.techs.has(t.id) ? 'done' : offMap ? 'off' : queued.has(t.id) ? 'busy' : t.age <= age ? 'now' : 'later';
           const can = st === 'now' && academies.length > 0;
-          const hint = st === 'done' ? 'Researched' : st === 'busy' ? 'Researching…' : offMap ? 'Not available on this map type'
-            : st === 'later' ? `Requires ${D.ages[t.age].name}` : academies.length ? (this.canAfford(t.cost) ? 'Click to research' : 'Click to research (not enough resources yet)') : `Researched at the ${D.buildingNames.academy?.[eraOf(age)] || 'academy'} — build one first`;
-          box.append(cell(st + (can && !this.canAfford(t.cost) ? ' poor' : ''), kindIcon(t.kind, t.age, here.length > 1 ? 30 : 40), t.name,
-            [t.desc, `Cost: ${this.costText(t.cost)}`, hint],
+          const hint = st === 'done' ? tr('Researched') : st === 'busy' ? tr('Researching…') : offMap ? tr('Not available on this map type')
+            : st === 'later' ? tr('Requires {age}', { age: tr(D.ages[t.age].name) }) : academies.length ? (this.canAfford(t.cost) ? tr('Click to research') : tr('Click to research (not enough resources yet)')) : tr('Researched at the {building} — build one first', { building: tr(D.buildingNames.academy?.[eraOf(age)] || D.buildings.academy.name) });
+          box.append(cell(st + (can && !this.canAfford(t.cost) ? ' poor' : ''), kindIcon(t.kind, t.age, here.length > 1 ? 30 : 40), tr(t.name),
+            [tr(t.desc), tr('Cost: {cost}', { cost: this.costText(t.cost) }), hint],
             can ? () => {
               const b = academies.slice().sort((x, y) => (x.q ? x.q.length : 0) - (y.q ? y.q.length : 0))[0];
-              this.send({ c: 'research', t: b.i, w: t.id }); sfx('click'); this.toast(`Researching ${t.name}`);
+              this.send({ c: 'research', t: b.i, w: t.id }); sfx('click'); this.toast(tr('Researching {tech}', { tech: tr(t.name) }));
               setTimeout(() => { if (this.modal === 'tech') this.techTree(true); }, 300);
             } : null, queued.get(t.id)));
         }
@@ -819,18 +850,18 @@ export class GameClient {
     const done = techs.filter(t => this.techs.has(t.id)).length;
     const avail = techs.filter(t => !t.mapTypes || t.mapTypes.includes(mt)).filter(t => t.age <= maxAge).length;
     const head = el('div', { class: 'tt-row tt-head' }, el('div', { class: 'tt-label' }),
-      ...ages.map((a, i) => el('div', { class: 'tt-age' + (i === age ? ' cur' : i < age ? ' past' : ''), title: a.years },
-        el('b', { text: romanNum(i + 1) }), el('span', { text: a.name.replace(/ Age$/, '') }))));
-    const legend = el('div', { class: 'tt-legend' }, ...[['done', 'Done'], ['now', 'Available now'], ['busy', 'In progress'], ['later', 'Later age'], ['off', 'Not on this map']]
-      .map(([c, t]) => el('span', {}, el('i', { class: 'tt-cell ' + c }), t)));
+      ...ages.map((a, i) => el('div', { class: 'tt-age' + (i === age ? ' cur' : i < age ? ' past' : ''), title: tr(a.years) },
+        el('b', { text: romanNum(i + 1) }), el('span', { text: tr(a.name).replace(/ Age$/, '') }))));
+    const legend = el('div', { class: 'tt-legend' }, ...[['done', N_('Done')], ['now', N_('Available now')], ['busy', N_('In progress')], ['later', N_('Later age')], ['off', N_('Not on this map')]]
+      .map(([c, t]) => el('span', {}, el('i', { class: 'tt-cell ' + c }), tr(t))));
     const old = $('#overlay .tt-grid');
     const scroll = old ? [old.scrollLeft, old.scrollTop] : null;
     const grid = el('div', { class: 'tt-grid' }, head, ...rows);
     const box = el('div', { class: 'panel tech-box' },
       el('div', { class: 'help-head' },
-        el('h2', { text: 'Your Tech Tree' }),
-        el('div', { class: 'tt-sum', text: `${D.ages[age].name} · ${done} of ${avail} technologies researched${academies.length ? '' : ' · no academy yet'}` }),
-        el('button', { class: 'btn small', text: 'Close (Esc)', onclick: () => this.closeOverlay() })),
+        el('h2', { text: tr('Your Tech Tree') }),
+        el('div', { class: 'tt-sum', text: `${tr(D.ages[age].name)} · ${tr('{n} of {all} technologies researched', { n: done, all: avail })}${academies.length ? '' : ' · ' + tr('no academy yet')}` }),
+        el('button', { class: 'btn small', text: tr('Close (Esc)'), onclick: () => this.closeOverlay() })),
       legend, grid);
     if (refresh && this.modal === 'tech') { $('#overlay').replaceChildren(box); } else this.openOverlay(box, 'tech');
     if (scroll) { grid.scrollLeft = scroll[0]; grid.scrollTop = scroll[1]; }
@@ -851,15 +882,15 @@ export class GameClient {
     if (this.over) return;
     if (this.modal === 'help') { this.closeOverlay(); return; }
     const cols = SHORTCUTS.map(([group, rows]) => el('section', {},
-      el('h3', { text: group }),
-      el('table', {}, ...rows.map(([k, d]) => el('tr', {}, el('td', {}, ...k.split('  ').map(p => el('kbd', { text: p }))), el('td', { text: d }))))));
+      el('h3', { text: tr(group) }),
+      el('table', {}, ...rows.map(([k, d]) => el('tr', {}, el('td', {}, ...tr(k).split('  ').map(p => el('kbd', { text: p }))), el('td', { text: tr(d) }))))));
     const box = el('div', { class: 'panel help-box' },
-      el('div', { class: 'help-head' }, el('h2', { text: 'Keyboard Shortcuts' }), el('button', { class: 'btn small', text: 'Close (Esc)', onclick: () => this.closeOverlay() })),
+      el('div', { class: 'help-head' }, el('h2', { text: tr('Keyboard Shortcuts') }), el('button', { class: 'btn small', text: tr('Close (Esc)'), onclick: () => this.closeOverlay() })),
       el('div', { class: 'help-grid' }, ...cols),
-      el('p', { class: 'keys', text: 'Tip: every command button shows its hotkey in the corner; hover a button for details.' }),
+      el('p', { class: 'keys', text: tr('Tip: every command button shows its hotkey in the corner; hover a button for details.') }),
       el('div', { class: 'row' },
-        el('button', { class: 'btn small', text: 'User Manual (F4)', onclick: () => this.manual('manual') }),
-        el('button', { class: 'btn small', text: 'FAQ', onclick: () => this.manual('faq') })));
+        el('button', { class: 'btn small', text: tr('User Manual (F4)'), onclick: () => this.manual('manual') }),
+        el('button', { class: 'btn small', text: tr('FAQ'), onclick: () => this.manual('faq') })));
     this.openOverlay(box, 'help');
   }
 
@@ -983,7 +1014,7 @@ export class GameClient {
     const p = this.placing;
     const tx = Math.floor(wx - p.size / 2 + 0.5), ty = Math.floor(wy - p.size / 2 + 0.5);
     const ids = this.selected().filter(e => e.o === this.you && e.k === 0 && e.def.class === 'worker').map(e => e.i);
-    if (!this.placementOK(tx, ty, p.size, p.type)) { sfx('error'); this.toast('Cannot build there'); return; }
+    if (!this.placementOK(tx, ty, p.size, p.type)) { sfx('error'); this.toast(tr('Cannot build there')); return; }
     this.send({ c: 'build', ids, x: tx, y: ty, w: p.type });
     if (!keep) this.placing = null;
   }
@@ -1029,14 +1060,14 @@ export class GameClient {
     if (k === 'f10') { e.preventDefault(); this.gameMenu(); return; }
     if (ctrl && k === 's') { e.preventDefault(); this.saveDialog(true); return; }
     if (ctrl && k === 'a') { e.preventDefault(); this.selectWhere(x => x.k === 0); return; }
-    if (e.shiftKey && k === 'm') { const a = audioSettings(); a.muted = !a.muted; saveAudio(); this.toast(a.muted ? 'Sound muted' : 'Sound on'); return; }
+    if (e.shiftKey && k === 'm') { const a = audioSettings(); a.muted = !a.muted; saveAudio(); this.toast(a.muted ? tr('Sound muted') : tr('Sound on')); return; }
     if (k === '+' || k === '=') { this.r.setZoom(this.r.zoom * 1.15); return; }
     if (k === '-' || k === '_') { this.r.setZoom(this.r.zoom / 1.15); return; }
     if (k === '0' && !ctrl) { this.r.setZoom(1); return; }
     if (k === ' ') {
       e.preventDefault();
       const a = this.alertAt;
-      if (a) this.r.centerOn(a.x, a.y); else this.toast('No recent alerts');
+      if (a) this.r.centerOn(a.x, a.y); else this.toast(tr('No recent alerts'));
       return;
     }
     if (k === 'backspace') {
@@ -1049,13 +1080,13 @@ export class GameClient {
     if (e.shiftKey && BUILD_KEYS[k] && this.selected().some(x => x.o === this.you && x.k === 0 && x.def.class === 'worker')) {
       const id = BUILD_KEYS[k], d = this.defs.buildings[id];
       if (!d || d.age > this.map.maxAge || (id === 'dock' && !this.map.naval)) { sfx('error'); return; }
-      if (d.age > this.age) { sfx('error'); this.toast(`Requires ${this.defs.ages[d.age].name}`); return; }
+      if (d.age > this.age) { sfx('error'); this.toast(tr('Requires {age}', { age: tr(this.defs.ages[d.age].name) })); return; }
       e.preventDefault(); this.startPlacing(id); return;
     }
     if (/^[1-9]$/.test(k) || (e.shiftKey && /^Digit[1-9]$/.test(e.code))) {
       const n = e.code && e.code.startsWith('Digit') ? e.code.slice(5) : k;
-      if (ctrl) { e.preventDefault(); this.groups[n] = [...this.sel]; this.toast(`Group ${n} set`); return; }
-      if (e.shiftKey) { this.groups[n] = [...new Set([...(this.groups[n] || []), ...this.sel])]; this.toast(`Added to group ${n}`); return; }
+      if (ctrl) { e.preventDefault(); this.groups[n] = [...this.sel]; this.toast(tr('Group {n} set', { n })); return; }
+      if (e.shiftKey) { this.groups[n] = [...new Set([...(this.groups[n] || []), ...this.sel])]; this.toast(tr('Added to group {n}', { n })); return; }
     }
     if (/^[1-9]$/.test(k)) {
       const g = (this.groups[k] || []).filter(id => this.ents.has(id));
@@ -1075,7 +1106,7 @@ export class GameClient {
     if (k === '.' || k === ',') {
       const worker = k === '.';
       const idle = [...this.ents.values()].filter(x => x.o === this.you && x.k === 0 && x.s === 0 && (x.def.class === 'worker') === worker);
-      if (!idle.length) { this.toast(worker ? 'No idle workers' : 'No idle military units'); return; }
+      if (!idle.length) { this.toast(worker ? tr('No idle workers') : tr('No idle military units')); return; }
       if (ctrl) { e.preventDefault(); this.sel = new Set(idle.map(x => x.i)); }
       else { this.idleIdx = ((this.idleIdx || 0) + 1) % idle.length; const w = idle[this.idleIdx]; this.sel = new Set([w.i]); this.r.centerOn(w.x, w.y); }
       this.menuPage = 'main'; this.hudDirty = true;
@@ -1091,7 +1122,7 @@ export class GameClient {
 
   selectWhere(f) {
     const ids = [...this.ents.values()].filter(x => x.o === this.you && f(x)).map(x => x.i);
-    if (!ids.length) { this.toast('Nothing to select'); return; }
+    if (!ids.length) { this.toast(tr('Nothing to select')); return; }
     this.sel = new Set(ids); this.menuPage = 'main'; this.hudDirty = true;
   }
 
@@ -1165,8 +1196,8 @@ export function bestUnit(defs, cls, age) {
 export function objectiveText(o, defs, maxAge) {
   if (!o) return '';
   switch (o.type) {
-    case 'survive': return `Survive for ${o.minutes} minutes`;
-    case 'advance': return `Be the first to reach the ${defs.ages[maxAge].name}`;
-    default: return 'Destroy all enemies';
+    case 'survive': return tr('Survive for {n} minutes', { n: o.minutes });
+    case 'advance': return tr('Be the first to reach the {age}', { age: tr(defs.ages[maxAge].name) });
+    default: return tr('Destroy all enemies');
   }
 }

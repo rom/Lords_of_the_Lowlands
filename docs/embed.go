@@ -7,10 +7,10 @@ import "embed"
 //go:embed *.md
 var files embed.FS
 
-// player lists the documents served to players, by name.
-var player = map[string]string{"manual": "manual.md", "faq": "faq.md"}
+// player lists the documents served to players, by name (".sv": in Swedish).
+var player = map[string]string{"manual": "manual.md", "faq": "faq.md", "manual.sv": "manual.sv.md", "faq.sv": "faq.sv.md"}
 
-// Player returns a player document ("manual" or "faq") as Markdown.
+// Player returns a player document ("manual", "faq" or a Swedish one) as Markdown.
 func Player(name string) ([]byte, bool) {
 	f, ok := player[name]
 	if !ok {

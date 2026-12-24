@@ -318,7 +318,7 @@ The enemy still has a land unit or a building other than a house or farm somewhe
 Check the volume sliders and *Mute all* in **Settings**, and press `Shift+M` in a game to toggle mute. Browsers only start sound after your first click or key press.
 
 ### 98. Where are my sound settings stored?
-In your browser. They are kept the next time you play on the same browser, but not on other devices.
+In your browser. They are kept the next time you play on the same browser, but not on other devices. The same goes for the language you chose.
 
 ### 99. Why was I removed from a game with a warning about cheating?
 The server checks every command. Players who appear to see through the fog of war, send impossible commands or act at inhuman speed are warned, removed and reported, and their results are not recorded. Play with the normal game client only.

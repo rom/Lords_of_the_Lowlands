@@ -1,4 +1,6 @@
 // Shared helpers: isometric projection, colours, DOM.
+import { N_ } from './i18n.js';
+
 export const TW = 64, TH = 32, ZH = 32;
 
 export function iso(x, y) { return [(x - y) * TW / 2, (x + y) * TH / 2]; }
@@ -8,7 +10,7 @@ export function unIso(sx, sy) {
 }
 
 export const TEAM = ['#2f6fdb', '#d23a2a', '#e3c22b', '#3aa845', '#2bc4c4', '#9b3fcf', '#e8862a', '#cfcfcf'];
-export const TEAM_NAMES = ['Blue', 'Red', 'Yellow', 'Green', 'Cyan', 'Purple', 'Orange', 'White'];
+export const TEAM_NAMES = [N_('Blue'), N_('Red'), N_('Yellow'), N_('Green'), N_('Cyan'), N_('Purple'), N_('Orange'), N_('White')];
 
 export function hexToRgb(h) {
   if (Array.isArray(h)) return h;
@@ -81,5 +83,7 @@ export async function api(path, opts = {}) {
 export function lerp(a, b, t) { return a + (b - a) * t; }
 export function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 
-export const DIFFICULTIES = [['super_easy', 'Super easy'], ['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard'], ['super_hard', 'Super hard'], ['insane', 'Insane']];
-export const MAP_TYPES = [['inland', 'Inland'], ['coastal', 'Coastal'], ['riverland', 'Riverland'], ['lakes', 'Lakes'], ['desert', 'Desert'], ['highland', 'Highland']];
+export const DIFFICULTIES = [['super_easy', N_('Super easy')], ['easy', N_('Easy')], ['normal', N_('Normal')], ['hard', N_('Hard')], ['super_hard', N_('Super hard')], ['insane', N_('Insane')]];
+export const MAP_TYPES = [['inland', N_('Inland')], ['coastal', N_('Coastal')], ['riverland', N_('Riverland')], ['lakes', N_('Lakes')], ['desert', N_('Desert')], ['highland', N_('Highland')]];
+export const THEMES = [N_('temperate'), N_('desert'), N_('winter'), N_('tropical'), N_('moon'), N_('mars'), N_('space')];
+export const RES_NAMES = [N_('Food'), N_('Wood'), N_('Stone'), N_('Gold'), N_('Energy')];

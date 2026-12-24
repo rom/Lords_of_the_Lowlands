@@ -1,6 +1,7 @@
 // Isometric renderer: procedural terrain chunks, animated water, entities,
 // effects, fog of war and minimap.
 import { TW, TH, ZH, TEAM, iso, fbm, vnoise, hash2, clamp, shade } from './util.js';
+import { t as tr } from './i18n.js';
 import { drawFlagCloth } from './art/kit.js';
 import { theme, buildingSprite, buildingAnimated, drawBuildingAnim, drawBuildingFlags, resourceSprite, drawUnit, smokePoints, P, damageSprite, rubbleSprite, TREE_VARIANTS } from './sprites.js';
 import { decorateChunk } from './art/terrain.js';
@@ -350,7 +351,7 @@ export class Renderer {
       }
       case 'hammer': if (Math.random() < 0.5) this.puff(ev.x, ev.y, 0.4, 'dust'); break;
       case 'built': for (let i = 0; i < 14; i++) this.puff(ev.x, ev.y, 1, 'dust'); break;
-      case 'age': this.texts.push({ x: ev.x, y: ev.y, t0: t, d: 3, s: '★ ' + (defs ? defs.ages[ev.d].name : 'New Age') + ' ★', c: '#ffd86a' }); break;
+      case 'age': this.texts.push({ x: ev.x, y: ev.y, t0: t, d: 3, s: '★ ' + (defs ? tr(defs.ages[ev.d].name) : tr('New Age')) + ' ★', c: '#ffd86a' }); break;
     }
   }
 

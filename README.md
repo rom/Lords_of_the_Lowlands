@@ -70,6 +70,8 @@ effect and piece of music is generated procedurally at runtime.
   bugle and drum roll, air-raid siren, starship klaxon — and a building under attack sounds different
   from units and is named in the warning. Generative background music changes mode, tempo and
   instruments with the age.
+- **English and Swedish** — the two flags at the top right switch the client, the manual and the FAQ at once;
+  the browser's language is used until a player chooses. Texts live in `web/js/lang/sv.js`.
 - **Security** — strict CSP, CSRF protection, Argon2id, TOTP MFA, audit log, rate limiting, fog-filtered
   snapshots (no map hacks), server-authoritative commands, plus an OS sandbox with **seccomp-BPF, Landlock,
   capability dropping, no_new_privs**, a hardened **systemd** unit and an **SELinux** policy module.
@@ -198,7 +200,7 @@ stronger units and buildings. From the Industrial Age on, build **generators**: 
 ## Development
 
 ```bash
-make test          # unit + integration tests
+make test          # unit + integration tests (and the translations, if Node is installed)
 make cover         # coverage over all packages (fails below 80 %)
 make fuzz          # runs every Go fuzz target (FUZZTIME=30s each)
 make race          # race detector on the server
@@ -228,7 +230,8 @@ docs/               architecture, design, ADRs, ASRs, API, security, tests, oper
 
 ## Documentation
 
-For players: the [User Manual](docs/manual.md) and the [FAQ](docs/faq.md) (also in-game, `F4`).
+For players: the [User Manual](docs/manual.md) and the [FAQ](docs/faq.md) (also in-game, `F4`),
+and in Swedish the [Handbok](docs/manual.sv.md) and [Vanliga frågor](docs/faq.sv.md).
 For everything else see [docs/README.md](docs/README.md): architecture, detailed design, game design, API, security,
 architecture decision records, architecturally significant requirements, testing, operations and the
 level-editor guide.

@@ -81,6 +81,8 @@ The server operator decides whether registration is open, needs approval, or is 
 
 The panel next to the menu shows your name and, for registered players, games, wins, best score and campaign progress (for example *Campaign 3/17*).
 
+The two flags at the top right switch between English and Swedish. The game remembers your choice.
+
 ### Your first game
 
 Start with campaign chapter 1, **The First Fire**. It is a small Dawn Age map against one computer opponent on *easy*. If that is still too fast, choose **Super easy** in the campaign screen's *Difficulty* box before you click the chapter. Super easy opponents work at about half speed, do not attack before minute 12 and do not react to raids.

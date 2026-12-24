@@ -1,14 +1,15 @@
 // Application shell: authentication, menus, lobby, rooms and chat.
 import { openManual } from './manual.js';
-import { el, $, $$, api, TEAM, TEAM_NAMES, DIFFICULTIES, MAP_TYPES } from './util.js';
+import { el, $, $$, api, TEAM, TEAM_NAMES, DIFFICULTIES, MAP_TYPES, THEMES } from './util.js';
 import { makeSigner, integrityReport } from './integrity.js';
 import { Net } from './net.js';
 import { GameClient, objectiveText } from './game.js';
 import { Renderer } from './render.js';
 import { initAudio, sfx, playMusic, stopMusic, audioSettings, saveAudio } from './audio.js';
 import { romanNum } from './sprites.js';
-
-const THEMES = ['temperate', 'desert', 'winter', 'tropical', 'moon', 'mars', 'space'];
+import { t as tr, N_, locale, liveText, onLang, pickLang, setLang } from './i18n.js';
+import { mountFlags, showFlags } from './flags.js';
+import { say } from './messages.js';
 
 class App {
   constructor() {
@@ -20,27 +21,63 @@ class App {
     this.net = new Net((m) => this.onMsg(m), (s) => this.onNetState(s));
     this.sign = null;
     this.lastInput = Date.now();
+    setLang(pickLang(audioSettings().lang)); // before anything fills the page
+    this.mode = 'signin';
     this.bindUI();
+    this.bindLang();
     this.boot();
   }
 
   async boot() {
-    try { this.defs = await api('/api/defs'); } catch (e) { $('#autherr').textContent = 'Server unavailable'; }
+    try { this.defs = await api('/api/defs'); } catch (e) { liveText($('#autherr'), () => tr('Server unavailable')); }
     try { this.pub = await api('/api/config'); } catch (e) { this.pub = { registration: 'open', allowGuests: true, demo: { enabled: false } }; }
     this.applyPolicy();
-    for (const sel of $$('.diffsel')) {
-      sel.replaceChildren(...(sel.dataset.default ? [el('option', { value: '', text: sel.dataset.default })] : []),
-        ...DIFFICULTIES.map(([v, t]) => el('option', { value: v, text: t, selected: v === 'normal' && !sel.dataset.default ? '' : null })));
-    }
-    // map size presets (mini ... enormous) come from the server's defs
-    for (const sel of $$('.sizesel')) {
-      sel.replaceChildren(...(sel.dataset.default ? [el('option', { value: '', text: sel.dataset.default })] : []),
-        ...((this.defs && this.defs.mapSizes) || []).map(z => el('option', { value: z.id, text: `${z.name} (${z.tiles}×${z.tiles})`, selected: z.id === 'normal' && !sel.dataset.default ? '' : null })));
-    }
-    $('#skmaptype').replaceChildren(...MAP_TYPES.map(([v, t]) => el('option', { value: v, text: t })));
+    this.fillSelects();
     if (this.defs) this.backdrop();
     try { this.me = await api('/api/me'); } catch (e) { this.me = null; }
     if (this.me) this.loggedIn(); else this.show('login');
+  }
+
+  fillSelects() {
+    for (const sel of $$('.diffsel')) {
+      sel.replaceChildren(...(sel.dataset.default ? [el('option', { value: '', text: tr(sel.dataset.default) })] : []),
+        ...DIFFICULTIES.map(([v, t]) => el('option', { value: v, text: tr(t), selected: v === 'normal' && !sel.dataset.default ? '' : null })));
+    }
+    // map size presets (mini ... enormous) come from the server's defs
+    for (const sel of $$('.sizesel')) {
+      sel.replaceChildren(...(sel.dataset.default ? [el('option', { value: '', text: tr(sel.dataset.default) })] : []),
+        ...((this.defs && this.defs.mapSizes) || []).map(z => el('option', { value: z.id, text: `${tr(z.name)} (${z.tiles}×${z.tiles})`, selected: z.id === 'normal' && !sel.dataset.default ? '' : null })));
+    }
+    $('#skmaptype').replaceChildren(...MAP_TYPES.map(([v, t]) => el('option', { value: v, text: tr(t) })));
+  }
+
+  // The language flags show on every screen and window, but not over a battle.
+  bindLang() {
+    mountFlags((code) => { audioSettings().lang = code; saveAudio(); });
+    const flags = () => showFlags(!$('#screens').classList.contains('hidden') || !$('#overlay').classList.contains('hidden'));
+    const seen = new MutationObserver(flags);
+    for (const id of ['#screens', '#overlay']) seen.observe($(id), { attributeFilter: ['class'] });
+    onLang(() => this.relang());
+  }
+
+  // relang redraws what the script has written, after a change of language.
+  relang() {
+    if (!this.pub) return; // still starting
+    const keep = [...$$('#campaign select, #skirmish select, #lobby select')].map(s => [s, s.value]);
+    const restore = () => { for (const [s, v] of keep) s.value = v; };
+    this.applyPolicy();
+    this.authLabel();
+    this.fillSelects();
+    restore();
+    if (this.lobby) this.renderLobby(this.lobby);
+    if (this.room) this.renderRoom(this.room);
+    if (this.me && !this.game) this.whoText();
+    if (this.me && this.defs && (!this.game || this.screen === 'settings')) Promise.resolve(this.fill(this.screen)).then(restore, restore);
+    if (this.game) this.game.relang();
+  }
+
+  authLabel() {
+    $('#authbtn').textContent = { signin: tr('Sign in'), register: tr('Create account'), guest: tr('Play as guest') }[this.mode];
   }
 
   // Adapt the login form to the server's account policy.
@@ -48,7 +85,7 @@ class App {
     const p = this.pub;
     const reg = $('.tab[data-tab=register]'), guest = $('.tab[data-tab=guest]');
     reg.classList.toggle('hidden', p.registration === 'closed');
-    reg.textContent = p.registration === 'approval' ? 'Request account' : 'Register';
+    reg.textContent = p.registration === 'approval' ? tr('Request account') : tr('Register');
     guest.classList.toggle('hidden', !p.allowGuests);
     $('#authpw').minLength = p.minPasswordLength || 8;
   }
@@ -57,42 +94,45 @@ class App {
     for (const s of $$('.screen')) s.classList.toggle('hidden', s.id !== id);
     $('#logo').classList.toggle('small', id !== 'login' && id !== 'menu');
     this.screen = id;
-    if (id === 'campaign') this.loadCampaign();
-    if (id === 'halloffame') this.loadScores();
-    if (id === 'lobby') this.loadLevelsInto($('#newlevel'));
-    if (id === 'skirmish') this.loadSkirmish();
-    if (id === 'settings') this.loadSettings();
-    if (id === 'loadgame') this.loadSaves();
+    this.fill(id);
+  }
+
+  fill(id) {
+    if (id === 'campaign') return this.loadCampaign();
+    if (id === 'halloffame') return this.loadScores();
+    if (id === 'lobby') return this.loadLevelsInto($('#newlevel'));
+    if (id === 'skirmish') return this.loadSkirmish();
+    if (id === 'settings') return this.loadSettings();
+    if (id === 'loadgame') return this.loadSaves();
   }
 
   bindUI() {
-    let mode = 'signin';
     for (const t of $$('.tab')) t.addEventListener('click', () => {
-      mode = t.dataset.tab;
+      const mode = this.mode = t.dataset.tab;
       $$('.tab').forEach(x => x.classList.toggle('active', x === t));
       $('#pwrow').classList.toggle('hidden', mode === 'guest');
-      $('#authbtn').textContent = { signin: 'Sign in', register: 'Create account', guest: 'Play as guest' }[mode];
+      this.authLabel();
       $('#authpw').autocomplete = mode === 'register' ? 'new-password' : 'current-password';
     });
     $('#authform').addEventListener('submit', async (e) => {
       e.preventDefault(); initAudio(); sfx('click');
-      const name = $('#authname').value.trim(), password = $('#authpw').value;
-      $('#authmsg').textContent = '';
+      const mode = this.mode, name = $('#authname').value.trim(), password = $('#authpw').value;
+      liveText($('#authmsg'), null);
       try {
         const path = mode === 'guest' ? '/api/guest' : mode === 'register' ? '/api/register' : '/api/login';
         const body = mode === 'guest' ? { name } : { name, password };
         const code = $('#authcode').value.trim();
         if (mode === 'signin' && code) body.code = code;
         const res = await api(path, { method: 'POST', body });
-        $('#autherr').textContent = '';
-        if (res.pending) { $('#authmsg').textContent = res.message; return; }
+        liveText($('#autherr'), null);
+        if (res.pending) { liveText($('#authmsg'), () => say(res.message)); return; }
         this.me = res;
         $('#mfarow').classList.add('hidden'); $('#authcode').value = '';
         if (res.mfaSetup) { this.mfaSetup(); return; }
         this.loggedIn();
       } catch (err) {
         if (err.data && err.data.mfa) { $('#mfarow').classList.remove('hidden'); $('#authcode').focus(); }
-        $('#autherr').textContent = err.message; sfx('error');
+        liveText($('#autherr'), () => say(err.message)); sfx('error');
       }
     });
     document.addEventListener('click', (e) => {
@@ -135,15 +175,15 @@ class App {
       e.preventDefault();
       try {
         await api('/api/mfa/enable', { method: 'POST', body: { code: $('#mfacode').value.trim() } });
-        $('#mfaerr').textContent = '';
+        liveText($('#mfaerr'), null);
         if (this.connected) this.show('settings'); else this.loggedIn();
-      } catch (err) { $('#mfaerr').textContent = err.message; sfx('error'); }
+      } catch (err) { liveText($('#mfaerr'), () => say(err.message)); sfx('error'); }
     });
     $('#mfacancel').addEventListener('click', () => $('#logout').click());
     $('#mfaon').addEventListener('click', () => this.mfaSetup());
     $('#mfaoff').addEventListener('click', async () => {
       try { await api('/api/mfa/disable', { method: 'POST', body: { code: $('#mfaoffcode').value.trim() } }); this.loadSettings(); }
-      catch (err) { this.notify(err.message); }
+      catch (err) { this.notify(say(err.message)); }
     });
     // demo / attract mode: any input counts as activity and ends a demo
     const activity = () => {
@@ -178,7 +218,7 @@ class App {
       $('#mfauri').textContent = r.uri;
       $('#mfacode').value = '';
       this.show('mfa');
-    } catch (err) { this.notify(err.message); }
+    } catch (err) { this.notify(say(err.message)); }
   }
 
   sendCmd(cmd) {
@@ -187,17 +227,17 @@ class App {
 
   async loadSaves() {
     const tbl = $('#savelist');
-    if (!this.me || this.me.guest) { tbl.replaceChildren(el('tr', {}, el('td', { text: 'Register an account to save and load games.' }))); return; }
+    if (!this.me || this.me.guest) { tbl.replaceChildren(el('tr', {}, el('td', { text: tr('Register an account to save and load games.') }))); return; }
     let saves = [];
     try { saves = await api('/api/saves'); } catch (e) { /* ignore */ }
-    if (!saves.length) { tbl.replaceChildren(el('tr', {}, el('td', { text: 'No saved games yet. Use “Save Game” in the in-game menu.' }))); return; }
-    tbl.replaceChildren(el('tr', {}, ...['Name', 'Level', 'Age', 'Time', 'Players', 'Saved', ''].map(h => el('th', { text: h }))),
+    if (!saves.length) { tbl.replaceChildren(el('tr', {}, el('td', { text: tr('No saved games yet. Use “Save Game” in the in-game menu.') }))); return; }
+    tbl.replaceChildren(el('tr', {}, ...[N_('Name'), N_('Level'), N_('Age'), N_('Time'), N_('Players'), N_('Saved'), ''].map(h => el('th', { text: tr(h) }))),
       ...saves.map(sv => el('tr', {},
-        el('td', { text: sv.name }), el('td', { text: sv.level }), el('td', { text: this.defs.ages[sv.age].name }),
-        el('td', { text: `${Math.round(sv.minutes)} min` }), el('td', { text: sv.players.join(', ') }),
-        el('td', { text: new Date(sv.created).toLocaleString() }),
-        el('td', {}, el('button', { class: 'btn small primary', text: 'Resume', onclick: () => this.net.send({ t: 'restore', save: sv.id }) }), ' ',
-          el('button', { class: 'btn small danger', text: 'Delete', onclick: async () => { await api('/api/saves/' + sv.id, { method: 'DELETE' }).catch(() => {}); this.loadSaves(); } })))));
+        el('td', { text: say(sv.name) }), el('td', { text: say(sv.level) }), el('td', { text: tr(this.defs.ages[sv.age].name) }),
+        el('td', { text: tr('{n} min', { n: Math.round(sv.minutes) }) }), el('td', { text: sv.players.join(', ') }),
+        el('td', { text: new Date(sv.created).toLocaleString(locale()) }),
+        el('td', {}, el('button', { class: 'btn small primary', text: tr('Resume'), onclick: () => this.net.send({ t: 'restore', save: sv.id }) }), ' ',
+          el('button', { class: 'btn small danger', text: tr('Delete'), onclick: async () => { await api('/api/saves/' + sv.id, { method: 'DELETE' }).catch(() => {}); this.loadSaves(); } })))));
   }
 
   loggedIn() {
@@ -211,10 +251,14 @@ class App {
   }
 
   async renderWho() {
-    const w = $('#whoami');
-    let stats = '';
-    try { const me = await api('/api/me'); if (me.stats) stats = `Games ${me.stats.games} · Wins ${me.stats.wins} · Best ${me.stats.bestScore} · Campaign ${me.stats.campaign}/17`; this.me = me; } catch (e) { /* ignore */ }
-    w.replaceChildren(el('div', { class: 'name', text: `⚜ ${this.me.name}` }), el('div', { class: 'fine', text: this.me.guest ? 'Guest — register to keep your glory' : stats }));
+    try { this.me = await api('/api/me'); } catch (e) { /* ignore */ }
+    this.whoText();
+  }
+
+  whoText() {
+    const s = this.me.stats;
+    const stats = s ? tr('Games {games} · Wins {wins} · Best {best} · Campaign {n}/17', { games: s.games, wins: s.wins, best: s.bestScore, n: s.campaign }) : '';
+    $('#whoami').replaceChildren(el('div', { class: 'name', text: `⚜ ${this.me.name}` }), el('div', { class: 'fine', text: this.me.guest ? tr('Guest — register to keep your glory') : stats }));
     $('#adminlink').classList.toggle('hidden', !this.me.admin);
   }
 
@@ -227,15 +271,15 @@ class App {
         this.demoCfg = m.demo;
         integrityReport().then((r) => this.net.send(r)).catch(() => {});
         break;
-      case 'warn': this.notify(m.msg); break;
-      case 'saved': if (this.game) this.game.toast(`Game saved: ${m.name}`); break;
+      case 'warn': this.notify(say(m.msg)); break;
+      case 'saved': if (this.game) this.game.toast(tr('Game saved: {name}', { name: say(m.name) })); break;
       case 'lobby': this.renderLobby(m); break;
       case 'room': this.room = m; this.renderRoom(m); if (this.screen !== 'room' && !this.game) this.show('room'); break;
       case 'chat': this.chat(m); break;
       case 'start': this.startGame(m); break;
       case 'snap': if (this.game) this.game.onSnap(m.s); break;
       case 'end': if (this.game) this.game.onEnd(m); this.renderWho(); break;
-      case 'error': this.notify(m.msg); break;
+      case 'error': this.notify(say(m.msg)); break;
       case 'cmderr': if (this.game) { this.game.toast(prettyErr(m.msg)); sfx('error'); } break;
     }
   }
@@ -253,8 +297,10 @@ class App {
   chat(m) {
     if (this.game) this.game.chat(m);
     const log = m.ch === 'global' || m.ch === 'whisper' ? $('#lobbychat') : $('#roomchat');
-    const line = el('div', { class: 'cline ' + m.ch }, el('span', { class: 'cts', text: new Date(m.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' ' }),
-      el('span', { class: 'cfrom', text: (m.ch === 'whisper' ? `${m.from} → ${m.to}` : m.ch === 'team' ? `[Team] ${m.from}` : m.from) + ': ' }), el('span', { text: m.text }));
+    const from = el('span', { class: 'cfrom' });
+    liveText(from, () => (m.ch === 'whisper' ? `${m.from} → ${m.to}` : m.ch === 'team' ? `[${tr('Team')}] ${m.from}` : m.from) + ': ');
+    const line = el('div', { class: 'cline ' + m.ch }, el('span', { class: 'cts', text: new Date(m.ts * 1000).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) + ' ' }),
+      from, el('span', { text: m.text }));
     log.append(line);
     while (log.children.length > 200) log.firstChild.remove();
     log.scrollTop = log.scrollHeight;
@@ -268,9 +314,9 @@ class App {
   async loadLevelsInto(sel) {
     this.levels = null;
     const lv = await this.loadLevels();
-    sel.replaceChildren(el('option', { value: 'skirmish:random', text: 'Random map' }),
-      el('optgroup', { label: 'Campaign maps' }, ...lv.campaign.map(l => el('option', { value: l.id, text: `${l.campaign}. ${l.name} (${this.defs.ages[l.startAge].name})` }))),
-      el('optgroup', { label: 'Player-made maps' }, ...(lv.custom || []).map(l => el('option', { value: l.id, text: `${l.name} by ${l.author} (${l.maxPlayers}p)` }))));
+    sel.replaceChildren(el('option', { value: 'skirmish:random', text: tr('Random map') }),
+      el('optgroup', { label: tr('Campaign maps') }, ...lv.campaign.map(l => el('option', { value: l.id, text: `${l.campaign}. ${tr(l.name)} (${tr(this.defs.ages[l.startAge].name)})` }))),
+      el('optgroup', { label: tr('Player-made maps') }, ...(lv.custom || []).map(l => el('option', { value: l.id, text: tr('{level} by {author} ({n}p)', { level: l.name, author: l.author, n: l.maxPlayers }) }))));
   }
 
   async loadCampaign() {
@@ -281,10 +327,10 @@ class App {
       const a0 = this.defs.ages[l.startAge], a1 = this.defs.ages[l.maxAge];
       const card = el('button', { class: 'campcard theme-' + l.theme + (l.campaign <= done ? ' done' : '') },
         el('div', { class: 'num', text: romanNum(l.campaign) }),
-        el('div', { class: 'title', text: l.name }),
-        el('div', { class: 'ages', text: a0.name === a1.name ? a0.name : `${a0.name} → ${a1.name}` }),
-        el('div', { class: 'desc', text: l.description }),
-        el('div', { class: 'obj', text: `${objectiveText(l.objective, this.defs, l.maxAge)} · ${l.opponents} opponent${l.opponents > 1 ? 's' : ''} · ${l.difficulty}` }));
+        el('div', { class: 'title', text: tr(l.name) }),
+        el('div', { class: 'ages', text: a0.name === a1.name ? tr(a0.name) : `${tr(a0.name)} → ${tr(a1.name)}` }),
+        el('div', { class: 'desc', text: tr(l.description) }),
+        el('div', { class: 'obj', text: `${objectiveText(l.objective, this.defs, l.maxAge)} · ${l.opponents > 1 ? tr('{n} opponents', { n: l.opponents }) : tr('{n} opponent', { n: l.opponents })} · ${tr(DIFFICULTIES.find(d => d[0] === l.difficulty)?.[1] || l.difficulty).toLowerCase()}` }));
       card.addEventListener('click', () => { sfx('click'); this.net.send({ t: 'quick', level: l.id, diff: $('#campdiff').value, mapSize: $('#campsize').value || undefined }); });
       return card;
     }));
@@ -292,13 +338,13 @@ class App {
 
   async loadSkirmish() {
     const lv = await this.loadLevels();
-    const ages = this.defs.ages.map((a, i) => el('option', { value: i, text: `${romanNum(i + 1)}. ${a.name}` }));
+    const ages = this.defs.ages.map((a, i) => el('option', { value: i, text: `${romanNum(i + 1)}. ${tr(a.name)}` }));
     $('#skstart').replaceChildren(...ages.map(o => o.cloneNode(true)));
     $('#skmax').replaceChildren(...ages);
     $('#skmax').value = 4;
-    $('#sktheme').replaceChildren(...THEMES.map(t => el('option', { value: t, text: t[0].toUpperCase() + t.slice(1) })));
-    $('#skmap').replaceChildren(el('option', { value: 'random', text: 'Random map' }),
-      ...lv.campaign.map(l => el('option', { value: l.id, text: `${l.name}` })), ...(lv.custom || []).map(l => el('option', { value: l.id, text: `${l.name} by ${l.author}` })));
+    $('#sktheme').replaceChildren(...THEMES.map(t => el('option', { value: t, text: tr(t)[0].toUpperCase() + tr(t).slice(1) })));
+    $('#skmap').replaceChildren(el('option', { value: 'random', text: tr('Random map') }),
+      ...lv.campaign.map(l => el('option', { value: l.id, text: tr(l.name) })), ...(lv.custom || []).map(l => el('option', { value: l.id, text: tr('{level} by {author}', { level: l.name, author: l.author }) })));
   }
 
   startSkirmish() {
@@ -314,43 +360,44 @@ class App {
   renderLobby(m) {
     this.lobby = m;
     $('#roomlist').replaceChildren(...(m.rooms.length ? m.rooms.map(r => el('div', { class: 'roomrow' },
-      el('div', {}, el('b', { text: r.name }), el('div', { class: 'fine', text: `${r.level} · ${r.size}×${r.size} · host ${r.host}` })),
-      el('div', { class: 'fine', text: `${r.players}/${r.max} · ${r.state}` }),
-      r.state === 'lobby' && r.open > 0 ? el('button', { class: 'btn small', text: 'Join', onclick: () => this.net.send({ t: 'join', room: r.id }) }) : el('span', { text: '' })))
-      : [el('div', { class: 'fine', text: 'No battles yet — create one!' })]));
-    $('#onlinelist').replaceChildren(...m.online.map(n => el('div', { class: 'who', text: n, title: 'Click to whisper', onclick: () => { $('#lobbychatin').value = `/w ${n} `; $('#lobbychatin').focus(); } })));
+      el('div', {}, el('b', { text: say(r.name) }), el('div', { class: 'fine', text: tr('{level} · {size}×{size} · host {host}', { level: say(r.level), size: r.size, host: r.host }) })),
+      el('div', { class: 'fine', text: `${r.players}/${r.max} · ${tr(ROOM_STATES[r.state] || r.state)}` }),
+      r.state === 'lobby' && r.open > 0 ? el('button', { class: 'btn small', text: tr('Join'), onclick: () => this.net.send({ t: 'join', room: r.id }) }) : el('span', { text: '' })))
+      : [el('div', { class: 'fine', text: tr('No battles yet — create one!') })]));
+    $('#onlinelist').replaceChildren(...m.online.map(n => el('div', { class: 'who', text: n, title: tr('Click to whisper'), onclick: () => { $('#lobbychatin').value = `/w ${n} `; $('#lobbychatin').focus(); } })));
   }
 
   renderRoom(r) {
-    $('#roomtitle').textContent = r.name;
-    $('#roomlevel').textContent = `${r.level.name} — ${this.defs.ages[r.level.startAge].name} to ${this.defs.ages[r.level.maxAge].name} · ${objectiveText(r.level.objective, this.defs, r.level.maxAge)} · ${r.level.width}×${r.level.height} map`;
+    $('#roomtitle').textContent = say(r.name);
+    $('#roomlevel').textContent = tr('{level} — {from} to {to} · {objective} · {w}×{h} map', { level: say(r.level.name), from: tr(this.defs.ages[r.level.startAge].name), to: tr(this.defs.ages[r.level.maxAge].name),
+      objective: objectiveText(r.level.objective, this.defs, r.level.maxAge), w: r.level.width, h: r.level.height });
     const host = r.host === this.me.name;
     $('#startbtn').classList.toggle('hidden', !host);
     $('#slots').replaceChildren(...r.slots.map((s, i) => {
       const team = el('select', { disabled: !(host || s.name === this.me.name) || s.kind === 'closed' ? '' : null },
-        ...[1, 2, 3, 4, 5, 6, 7, 8].map(t => el('option', { value: t, text: `Team ${t}`, selected: s.team === t ? '' : null })));
+        ...[1, 2, 3, 4, 5, 6, 7, 8].map(t => el('option', { value: t, text: tr('Team {n}', { n: t }), selected: s.team === t ? '' : null })));
       team.addEventListener('change', () => {
         if (s.name === this.me.name) this.net.send({ t: 'team', team: +team.value });
         else this.net.send({ t: 'slot', slot: i, kind: s.kind === 'human' ? 'open' : s.kind, team: +team.value, diff: s.diff });
       });
       const kind = el('select', { disabled: host && s.name !== this.me.name ? null : '' },
-        ...[['open', 'Open'], ['ai', 'Computer'], ['closed', 'Closed']].map(([v, t]) => el('option', { value: v, text: t, selected: s.kind === v ? '' : null })),
-        s.kind === 'human' ? el('option', { value: 'human', text: 'Player', selected: '' }) : null);
+        ...[['open', N_('Open')], ['ai', N_('Computer')], ['closed', N_('Closed')]].map(([v, t]) => el('option', { value: v, text: tr(t), selected: s.kind === v ? '' : null })),
+        s.kind === 'human' ? el('option', { value: 'human', text: tr('Player'), selected: '' }) : null);
       kind.addEventListener('change', () => this.net.send({ t: 'slot', slot: i, kind: kind.value, team: s.team, diff: 'normal' }));
       let diff = null;
       if (s.kind === 'ai') {
-        diff = el('select', { disabled: host ? null : '' }, ...DIFFICULTIES.map(([d, label]) => el('option', { value: d, text: label, selected: s.diff === d ? '' : null })));
+        diff = el('select', { disabled: host ? null : '' }, ...DIFFICULTIES.map(([d, label]) => el('option', { value: d, text: tr(label), selected: s.diff === d ? '' : null })));
         diff.addEventListener('change', () => this.net.send({ t: 'slot', slot: i, kind: 'ai', team: s.team, diff: diff.value }));
       }
-      return el('tr', {}, el('td', {}, el('span', { class: 'swatch', style: `background:${TEAM[i]}` }), ` ${TEAM_NAMES[i]}`),
-        el('td', { text: s.name || (s.kind === 'open' ? 'Waiting for player…' : '—') }), el('td', {}, team), el('td', {}, kind, diff));
+      return el('tr', {}, el('td', {}, el('span', { class: 'swatch', style: `background:${TEAM[i]}` }), ` ${tr(TEAM_NAMES[i])}`),
+        el('td', { text: s.name || (s.kind === 'open' ? tr('Waiting for player…') : '—') }), el('td', {}, team), el('td', {}, kind, diff));
     }));
   }
 
   startGame(m) {
     if (this.game) this.game.destroy();
     $('#demobanner').classList.toggle('hidden', !m.demo);
-    if (m.demo) $('#demotitle').textContent = m.level.name;
+    if (m.demo) liveText($('#demotitle'), () => say(m.level.name));
     $('#screens').classList.add('hidden');
     $('#bg').classList.add('hidden');
     if (this.bgRaf) cancelAnimationFrame(this.bgRaf);
@@ -388,7 +435,7 @@ class App {
     const reg = this.me && !this.me.guest;
     $('#security').classList.toggle('hidden', !reg);
     if (reg) api('/api/me').then((me) => {
-      $('#mfastatus').textContent = me.mfaEnabled ? 'Two-factor sign-in is enabled.' + (me.mfaRequired ? ' (required by the administrator)' : '') : 'Two-factor sign-in is off.';
+      $('#mfastatus').textContent = me.mfaEnabled ? (me.mfaRequired ? tr('Two-factor sign-in is enabled. (required by the administrator)') : tr('Two-factor sign-in is enabled.')) : tr('Two-factor sign-in is off.');
       $('#mfaon').classList.toggle('hidden', !!me.mfaEnabled);
       $('#mfaoff').classList.toggle('hidden', !me.mfaEnabled || !!me.mfaRequired);
       $('#mfaoffcode').classList.toggle('hidden', !me.mfaEnabled || !!me.mfaRequired);
@@ -400,13 +447,16 @@ class App {
   async loadScores() {
     const lv = await this.loadLevels();
     const sel = $('#scorelevel');
-    if (sel.options.length <= 1) for (const l of lv.campaign) sel.append(el('option', { value: l.id, text: `${l.campaign}. ${l.name}` }));
+    const level = sel.value;
+    while (sel.options.length > 1) sel.remove(1);
+    for (const l of lv.campaign) sel.append(el('option', { value: l.id, text: `${l.campaign}. ${tr(l.name)}` }));
+    sel.value = level;
     const [leaders, scores] = await Promise.all([api('/api/leaderboard'), api('/api/scores?level=' + encodeURIComponent(sel.value))]);
-    $('#leaders').replaceChildren(el('tr', {}, ...['Lord', 'Wins', 'Games', 'Best', 'Campaign'].map(h => el('th', { text: h }))),
+    $('#leaders').replaceChildren(el('tr', {}, ...[N_('Lord'), N_('Wins'), N_('Games'), N_('Best'), N_('Campaign')].map(h => el('th', { text: tr(h) }))),
       ...leaders.map(u => el('tr', {}, el('td', { text: u.name }), el('td', { text: u.wins }), el('td', { text: u.games }), el('td', { text: u.bestScore }), el('td', { text: `${u.campaign}/17` }))));
-    $('#scoretable').replaceChildren(el('tr', {}, ...['Lord', 'Score', 'Level', 'Age', 'Result', 'Date'].map(h => el('th', { text: h }))),
-      ...scores.map(s => el('tr', {}, el('td', { text: s.name }), el('td', { text: s.score }), el('td', { text: levelName(lv, s.level) }), el('td', { text: this.defs.ages[s.age].name }),
-        el('td', { text: s.won ? 'Victory' : 'Defeat' }), el('td', { text: new Date(s.date).toLocaleDateString() }))));
+    $('#scoretable').replaceChildren(el('tr', {}, ...[N_('Lord'), N_('Score'), N_('Level'), N_('Age'), N_('Result'), N_('Date')].map(h => el('th', { text: tr(h) }))),
+      ...scores.map(s => el('tr', {}, el('td', { text: s.name }), el('td', { text: s.score }), el('td', { text: levelName(lv, s.level) }), el('td', { text: tr(this.defs.ages[s.age].name) }),
+        el('td', { text: s.won ? tr('Victory') : tr('Defeat') }), el('td', { text: new Date(s.date).toLocaleDateString(locale()) }))));
   }
 
   // animated map behind the menus
@@ -440,11 +490,13 @@ class App {
 
 function levelName(lv, id) {
   const l = lv.campaign.find(x => x.id === id) || (lv.custom || []).find(x => x.id === id);
-  return l ? l.name : id === 'skirmish' ? 'Skirmish' : id;
+  return l ? (l.campaign ? tr(l.name) : l.name) : id === 'skirmish' ? tr('Skirmish') : id;
 }
 
+const ROOM_STATES = { lobby: N_('lobby'), playing: N_('playing'), done: N_('done') };
+
 function prettyErr(m) {
-  return { 'not enough resources': 'Not enough resources', 'cannot build there': 'Cannot build there', 'queue full': 'Queue is full', 'not available in your age': 'Not available in your age' }[m] || m;
+  return { 'not enough resources': tr('Not enough resources'), 'cannot build there': tr('Cannot build there'), 'queue full': tr('Queue is full'), 'not available in your age': tr('Not available in your age') }[m] || say(m);
 }
 
 // The app object is only exposed for development and automated tests; the
