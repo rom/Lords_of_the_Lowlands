@@ -1,7 +1,8 @@
 // Procedural sound: every effect and the background music are synthesised
 // with the Web Audio API (no audio files).
 let ac = null, master, sfxBus, musicBus, reverb, noiseBuf;
-const settings = { master: 0.8, sfx: 0.8, music: 0.5, muted: false };
+// lang is the chosen language; empty means the browser's.
+const settings = { master: 0.8, sfx: 0.8, music: 0.5, muted: false, lang: '' };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('lotl.audio') || '{}')); } catch (e) { /* ignore */ }
 
 export function audioSettings() { return settings; }

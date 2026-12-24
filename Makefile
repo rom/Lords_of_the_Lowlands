@@ -5,7 +5,7 @@ PORT      ?= 8080
 FUZZTIME  ?= 30s
 export CGO_ENABLED = 0
 
-.PHONY: all build run test race cover cover-html fuzz vet fmt clean long
+.PHONY: all build run test test-js race cover cover-html fuzz vet fmt clean long
 
 all: vet test build
 
@@ -24,6 +24,10 @@ fmt:
 
 test:
 	$(GO) test ./...
+
+# only the English and Swedish texts of the client (needs Node; part of "make test")
+test-js:
+	node --test tools/i18n.test.mjs
 
 race:
 	CGO_ENABLED=1 $(GO) test -race ./internal/server/...
